@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NMEA Network Terminal - Multi-Port Monitor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        mono: ['Consolas', 'Courier New', 'monospace'],
+                    },
+                    colors: {
+                        maritime: {
+                            'bg-primary': '#1e2530',
+                            'bg-panel': '#2a3240',
+                            'bg-darker': '#161b24',
+                            'bg-selected': '#3d4a5c',
+                            'border': '#404854',
+                            'border-subtle': '#343b48',
+                            'text-primary': '#c8d0db',
+                            'text-secondary': '#8891a0',
+                            'text-muted': '#7a8799',
+                            'accent-blue': '#4a7fc1',
+                            'accent-blue-soft': '#5c7ea8',
+                            'header-blue': '#6b88b8',
+                        },
+                        console: {
+                            timestamp: '#8891a0',
+                            source: '#6b88b8',
+                            data: '#a8b8d0',
+                            status: '#7eb892',
+                            error: '#d87c7c',
+                            warning: '#daa85c',
+                            'tcp-event': '#9b8bc4',
+                        },
+                        hex: {
+                            offset: '#8891a0',
+                            hex: '#a8b8d0',
+                            ascii: '#7a8799',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbar styling for dark theme */
+        ::-webkit-scrollbar {
+            width: 12px;
+            height: 12px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #1e2530;
+            border-radius: 6px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #404854;
+            border-radius: 6px;
+            border: 2px solid #1e2530;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #4a7fc1;
+        }
+
+        ::-webkit-scrollbar-thumb:active {
+            background: #5c7ea8;
+        }
+
+        /* Firefox scrollbar styling */
+        * {
+            scrollbar-width: thin;
+            scrollbar-color: #404854 #1e2530;
+        }
+
+        /* Listener tab styling */
+        .listener-tab {
+            position: relative;
+        }
+
+        .listener-tab.active {
+            background-color: #2a3240;
+        }
+
+        .close-tab-btn {
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .listener-tab:hover .close-tab-btn {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-maritime-bg-primary text-maritime-text-primary font-mono text-sm p-4">
+    <div class="w-full">
+        <!-- Header -->
+        <div class="flex items-center justify-between mb-6">
+            <div id="wsStatus" class="px-3 py-1.5 rounded text-xs font-semibold bg-console-error text-white flex items-center gap-2">
+                <i class="ph-fill ph-circle text-[8px]"></i>
+                Disconnected
+            </div>
+        </div>
+
+        <!-- Main Tabs -->
+        <div class="flex gap-1 border-b border-maritime-border-subtle mb-4">
+            <button class="tab px-4 py-2 text-maritime-text-secondary border-b-2 border-transparent hover:text-maritime-text-primary transition-colors active" onclick="switchMainTab('listeners')">
+                <i class="ph ph-monitor"></i> Listeners
+            </button>
+            <button class="tab px-4 py-2 text-maritime-text-secondary border-b-2 border-transparent hover:text-maritime-text-primary transition-colors" onclick="switchMainTab('transmit')">
+                <i class="ph ph-paper-plane-tilt"></i> Transmit
+            </button>
+            <button class="tab px-4 py-2 text-maritime-text-secondary border-b-2 border-transparent hover:text-maritime-text-primary transition-colors" onclick="switchMainTab('network')">
+                <i class="ph ph-network"></i> Network Info
+            </button>
+        </div>
+
+        <!-- LISTENERS TAB -->
+        <div id="listeners" class="main-tab-content block">
+            <!-- Add Listener Control -->
+            <div class="bg-maritime-bg-panel border border-maritime-border rounded p-4 mb-4">
+                <h2 class="text-sm font-semibold text-maritime-header-blue mb-3 flex items-center gap-2">
+                    <i class="ph ph-plus-circle"></i> Add New Listener
+                </h2>
+                <div class="flex flex-wrap items-end gap-3">
+                    <div>
+                        <label class="block text-xs text-maritime-text-secondary mb-1">Listen IP:</label>
+                        <input type="text" id="newListenIp" value="0.0.0.0"
+                               class="bg-maritime-bg-darker border border-maritime-border rounded px-2.5 py-1.5 text-xs text-maritime-text-primary focus:outline-none focus:border-maritime-accent-blue transition-colors w-32">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-maritime-text-secondary mb-1">Port:</label>
+                        <input type="number" id="newListenPort" value="4003"
+                               class="bg-maritime-bg-darker border border-maritime-border rounded px-2.5 py-1.5 text-xs text-maritime-text-primary focus:outline-none focus:border-maritime-accent-blue transition-colors w-24">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-maritime-text-secondary mb-1">Protocol:</label>
+                        <select id="newListenMode"
+                                class="bg-maritime-bg-darker border border-maritime-border rounded px-2.5 py-1.5 text-xs text-maritime-text-primary focus:outline-none focus:border-maritime-accent-blue transition-colors">
+                            <option value="UDP">UDP</option>
+                            <option value="TCP">TCP</option>
+                        </select>
+                    </div>
+                    <button onclick="addListener()"
+                            class="px-3 py-1.5 bg-console-status hover:bg-[#6da67b] text-white rounded text-xs font-medium transition-colors flex items-center gap-1.5">
+                        <i class="ph ph-play text-sm"></i>
+                        Start Listener
+                    </button>
+                </div>
+            </div>
+
+            <!-- Listener Tabs -->
+            <div id="listenerTabsContainer" class="mb-4">
+                <div class="flex gap-1 border-b border-maritime-border-subtle overflow-x-auto" id="listenerTabs">
+                    <!-- Listener tabs will be added here dynamically -->
+                </div>
+            </div>
+
+            <!-- Listener Content Panels -->
+            <div id="listenerPanels">
+                <!-- Empty state -->
+                <div id="emptyState" class="bg-maritime-bg-panel border border-maritime-border rounded p-12 text-center">
+                    <i class="ph ph-monitor text-6xl text-maritime-text-muted mb-4"></i>
+                    <p class="text-maritime-text-secondary text-lg mb-2">No active listeners</p>
+                    <p class="text-maritime-text-muted text-sm">Add a listener above to start monitoring network traffic</p>
+                </div>
+                <!-- Listener panels will be added here dynamically -->
+            </div>
+        </div>
+
+        <!-- TRANSMIT TAB -->
+        <div id="transmit" class="main-tab-content hidden">
+            <!-- Transmit Configuration -->
+            <div class="bg-maritime-bg-panel border border-maritime-border rounded p-4 mb-4">
+                <h2 class="text-sm font-semibold text-maritime-header-blue mb-3">Transmit Configuration</h2>
+                <div class="space-y-2.5">
+                    <div class="flex items-center gap-3">
+                        <label class="w-28 text-xs text-maritime-text-secondary">Target IP:</label>
+                        <input type="text" id="targetIp" value="192.168.127.251" class="flex-1 max-w-xs bg-maritime-bg-darker border border-maritime-border rounded px-2.5 py-1.5 text-xs text-maritime-text-primary focus:outline-none focus:border-maritime-accent-blue transition-colors">
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <label class="w-28 text-xs text-maritime-text-secondary">Target Port:</label>
+                        <input type="number" id="targetPort" value="4003" class="flex-1 max-w-xs bg-maritime-bg-darker border border-maritime-border rounded px-2.5 py-1.5 text-xs text-maritime-text-primary focus:outline-none focus:border-maritime-accent-blue transition-colors">
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <label class="w-28 text-xs text-maritime-text-secondary">Protocol:</label>
+                        <select id="txMode" class="flex-1 max-w-xs bg-maritime-bg-darker border border-maritime-border rounded px-2.5 py-1.5 text-xs text-maritime-text-primary focus:outline-none focus:border-maritime-accent-blue transition-colors">
+                            <option value="UDP">UDP</option>
+                            <option value="TCP">TCP</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- HDT Simulator Settings -->
+            <div class="bg-maritime-bg-panel border border-maritime-border rounded p-4 mb-4">
+                <h2 class="text-sm font-semibold text-maritime-header-blue mb-3">HDT Simulator Settings</h2>
+                <div class="space-y-2.5">
+                    <div class="flex items-center gap-3">
+                        <label class="w-28 text-xs text-maritime-text-secondary">Heading (°):</label>
+                        <input type="number" id="heading" value="245.3" step="0.1" min="0" max="359.9" class="flex-1 max-w-xs bg-maritime-bg-darker border border-maritime-border rounded px-2.5 py-1.5 text-xs text-maritime-text-primary focus:outline-none focus:border-maritime-accent-blue transition-colors">
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <label class="w-28 text-xs text-maritime-text-secondary">Interval (sec):</label>
+                        <input type="number" id="interval" value="1.0" step="0.1" min="0.1" class="flex-1 max-w-xs bg-maritime-bg-darker border border-maritime-border rounded px-2.5 py-1.5 text-xs text-maritime-text-primary focus:outline-none focus:border-maritime-accent-blue transition-colors">
+                    </div>
+                </div>
+                <div class="flex gap-2 mt-4">
+                    <button id="startTxBtn" onclick="startTransmit()" class="px-3 py-1.5 bg-console-status hover:bg-[#6da67b] text-white rounded text-xs font-medium transition-colors flex items-center gap-1.5">
+                        <i class="ph ph-play text-sm"></i>
+                        Start Transmitting
+                    </button>
+                    <button id="stopTxBtn" onclick="stopTransmit()" disabled class="px-3 py-1.5 bg-console-error hover:bg-[#c66969] text-white rounded text-xs font-medium transition-colors disabled:bg-maritime-bg-darker disabled:text-maritime-text-muted disabled:cursor-not-allowed flex items-center gap-1.5">
+                        <i class="ph ph-stop text-sm"></i>
+                        Stop
+                    </button>
+                    <button onclick="clearTransmit()" class="px-3 py-1.5 bg-maritime-bg-darker hover:bg-maritime-bg-selected text-maritime-text-secondary rounded text-xs font-medium transition-colors flex items-center gap-1.5">
+                        <i class="ph ph-trash text-sm"></i>
+                        Clear
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stats -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+                <div class="bg-maritime-bg-panel border border-maritime-border rounded p-4">
+                    <div class="text-[10px] text-maritime-text-muted uppercase tracking-wide mb-1">Packets Sent</div>
+                    <div class="text-lg font-bold text-maritime-accent-blue" id="txCount">0</div>
+                </div>
+            </div>
+
+            <!-- Transmitted Data -->
+            <div class="bg-maritime-bg-panel border border-maritime-border rounded p-4">
+                <h2 class="text-sm font-semibold text-maritime-header-blue mb-3">Transmitted Data</h2>
+                <div class="bg-maritime-bg-darker border border-maritime-border rounded h-[450px] overflow-y-auto p-2.5 text-xs leading-relaxed" id="txConsole"></div>
+            </div>
+        </div>
+
+        <!-- NETWORK INFO TAB -->
+        <div id="network" class="main-tab-content hidden">
+            <!-- Local Network Information -->
+            <div class="bg-maritime-bg-panel border border-maritime-border rounded p-4 mb-4">
+                <h2 class="text-sm font-semibold text-maritime-header-blue mb-3">Local Network Information</h2>
+                <div class="bg-maritime-bg-darker border border-maritime-border rounded p-3 text-xs" id="networkInfo">
+                    <div class="text-maritime-text-muted">Start listening to see network details...</div>
+                </div>
+            </div>
+
+            <!-- Socket Information -->
+            <div class="bg-maritime-bg-panel border border-maritime-border rounded p-4">
+                <h2 class="text-sm font-semibold text-maritime-header-blue mb-3">Socket Information</h2>
+                <div class="bg-maritime-bg-darker border border-maritime-border rounded p-3 text-xs" id="socketInfo">
+                    <div class="text-maritime-text-muted">Start listening to see socket details...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let ws = null;
+        let txCount = 0;
+        let listeners = {}; // Store listener data indexed by listener_id
+        let activeListenerId = null; // Currently active listener tab
+        let currentView = 'data'; // 'data', 'hex', or 'both'
+
+        // Connect to WebSocket
+        function connectWebSocket() {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${protocol}//${window.location.host}/ws`;
+
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                const status = document.getElementById('wsStatus');
+                status.innerHTML = '<i class="ph-fill ph-circle text-[8px]"></i> Connected';
+                status.className = 'px-3 py-1.5 rounded text-xs font-semibold bg-console-status text-white flex items-center gap-2';
+                console.log('WebSocket connected');
+            };
+
+            ws.onclose = () => {
+                const status = document.getElementById('wsStatus');
+                status.innerHTML = '<i class="ph-fill ph-circle text-[8px]"></i> Disconnected';
+                status.className = 'px-3 py-1.5 rounded text-xs font-semibold bg-console-error text-white flex items-center gap-2';
+                console.log('WebSocket disconnected, reconnecting...');
+                setTimeout(connectWebSocket, 2000);
+            };
+
+            ws.onerror = (error) => {
+                console.error('WebSocket error:', error);
+            };
+
+            ws.onmessage = (event) => {
+                const msg = JSON.parse(event.data);
+                console.log('WebSocket message received:', msg);
+                handleMessage(msg);
+            };
+        }
+
+        // Handle incoming messages
+        function handleMessage(msg) {
+            if (msg.type === 'listeners_list') {
+                // Initial listener list received
+                msg.listeners.forEach(listener => {
+                    if (!listeners[listener.listener_id]) {
+                        createListenerUI(listener);
+                    }
+                });
+            }
+            else if (msg.type === 'listener_added') {
+                if (msg.success) {
+                    createListenerUI({
+                        listener_id: msg.listener_id,
+                        ip: msg.config.ip,
+                        port: msg.config.port,
+                        mode: msg.config.mode,
+                        listening: true,
+                        packet_count: 0,
+                        total_bytes: 0
+                    });
+                } else {
+                    alert('Failed to add listener: ' + msg.error);
+                }
+            }
+            else if (msg.type === 'listener_removed') {
+                if (msg.success) {
+                    removeListenerUI(msg.listener_id);
+                } else {
+                    alert('Failed to remove listener: ' + msg.error);
+                }
+            }
+            else if (msg.type === 'data') {
+                // Route data to the appropriate listener
+                if (msg.listener_id && listeners[msg.listener_id]) {
+                    updateListenerData(msg);
+                }
+            }
+            else if (msg.type === 'status') {
+                // Route status to the appropriate listener
+                if (msg.listener_id && listeners[msg.listener_id]) {
+                    updateListenerStatus(msg);
+                }
+            }
+            else if (msg.type === 'tcp_event') {
+                // Route TCP events to the appropriate listener
+                if (msg.listener_id && listeners[msg.listener_id]) {
+                    logTcpEvent(msg);
+                }
+            }
+            else if (msg.type === 'warning') {
+                // Route warnings to the appropriate listener
+                if (msg.listener_id && listeners[msg.listener_id]) {
+                    logToListener(msg.listener_id, `<span class="text-console-warning">${escapeHtml(msg.message)}</span>`);
+                }
+            }
+            else if (msg.type === 'error') {
+                // Route errors to the appropriate listener
+                if (msg.listener_id && listeners[msg.listener_id]) {
+                    logToListener(msg.listener_id, `<span class="text-console-error">ERROR: ${escapeHtml(msg.message)}</span>`);
+                } else {
+                    alert('Error: ' + msg.message);
+                }
+            }
+            else if (msg.type === 'tx_data') {
+                // Transmitted data
+                txCount = msg.packet_num;
+                document.getElementById('txCount').textContent = txCount;
+
+                const console = document.getElementById('txConsole');
+                const line = document.createElement('div');
+                line.className = 'console-line';
+
+                let html = `<span class="text-console-timestamp">[${msg.timestamp}]</span> `;
+                html += `→ <span class="text-console-source font-semibold">${msg.target}</span> `;
+                html += `#${msg.packet_num}\n`;
+                html += `  <span class="text-console-data">${escapeHtml(msg.data)}</span>\n`;
+
+                line.innerHTML = html;
+                console.appendChild(line);
+                console.scrollTop = console.scrollHeight;
+            }
+            else if (msg.type === 'tx_status') {
+                // Transmit status
+                logToTransmit(`<span class="text-console-status">${escapeHtml(msg.message)}</span>`);
+
+                if (msg.status === 'transmitting') {
+                    document.getElementById('startTxBtn').disabled = true;
+                    document.getElementById('stopTxBtn').disabled = false;
+                } else if (msg.status === 'stopped') {
+                    document.getElementById('startTxBtn').disabled = false;
+                    document.getElementById('stopTxBtn').disabled = true;
+                }
+            }
+        }
+
+        // Create UI for a new listener
+        function createListenerUI(listener) {
+            const listenerId = listener.listener_id;
+
+            // Store listener data
+            listeners[listenerId] = {
+                ...listener,
+                rxCount: 0,
+                lastSource: '-',
+                stats: {}
+            };
+
+            // Hide empty state
+            document.getElementById('emptyState').style.display = 'none';
+
+            // Create tab
+            const tabsContainer = document.getElementById('listenerTabs');
+            const tab = document.createElement('button');
+            tab.id = `tab-${listenerId}`;
+            tab.className = 'listener-tab px-4 py-2 text-maritime-text-secondary border-b-2 border-transparent hover:text-maritime-text-primary transition-colors flex items-center gap-2';
+            tab.innerHTML = `
+                <i class="ph ph-${listener.mode === 'TCP' ? 'arrows-in-line-horizontal' : 'paper-plane-tilt'}"></i>
+                <span>${listener.mode} :${listener.port}</span>
+                <button class="close-tab-btn ml-2 text-console-error hover:text-[#c66969]" onclick="removeListener('${listenerId}', event)">
+                    <i class="ph ph-x text-sm"></i>
+                </button>
+            `;
+            tab.onclick = (e) => {
+                if (!e.target.closest('.close-tab-btn')) {
+                    switchListenerTab(listenerId);
+                }
+            };
+            tabsContainer.appendChild(tab);
+
+            // Create panel
+            const panelsContainer = document.getElementById('listenerPanels');
+            const panel = document.createElement('div');
+            panel.id = `panel-${listenerId}`;
+            panel.className = 'listener-panel hidden';
+            panel.innerHTML = `
+                <!-- Network Statistics -->
+                <div class="bg-maritime-bg-panel border border-maritime-border rounded p-4 mb-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-sm font-semibold text-maritime-header-blue flex items-center gap-2">
+                            <i class="ph ph-chart-bar"></i> Network Statistics
+                        </h2>
+                        <span class="text-xs text-maritime-text-muted">${listener.ip}:${listener.port} (${listener.mode})</span>
+                    </div>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <div class="bg-maritime-bg-darker border border-maritime-border rounded p-3">
+                            <div class="text-[10px] text-maritime-text-muted uppercase tracking-wide mb-1">Packets</div>
+                            <div class="text-lg font-bold text-maritime-accent-blue" id="rxCount-${listenerId}">0</div>
+                        </div>
+                        <div class="bg-maritime-bg-darker border border-maritime-border rounded p-3">
+                            <div class="text-[10px] text-maritime-text-muted uppercase tracking-wide mb-1">Total Bytes</div>
+                            <div class="text-lg font-bold text-maritime-accent-blue" id="totalBytes-${listenerId}">0</div>
+                        </div>
+                        <div class="bg-maritime-bg-darker border border-maritime-border rounded p-3">
+                            <div class="text-[10px] text-maritime-text-muted uppercase tracking-wide mb-1">Data Rate</div>
+                            <div class="text-sm font-bold text-maritime-accent-blue" id="dataRate-${listenerId}">0 B/s</div>
+                        </div>
+                        <div class="bg-maritime-bg-darker border border-maritime-border rounded p-3">
+                            <div class="text-[10px] text-maritime-text-muted uppercase tracking-wide mb-1">Packet Rate</div>
+                            <div class="text-sm font-bold text-maritime-accent-blue" id="packetRate-${listenerId}">0 pkt/s</div>
+                        </div>
+                        <div class="bg-maritime-bg-darker border border-maritime-border rounded p-3">
+                            <div class="text-[10px] text-maritime-text-muted uppercase tracking-wide mb-1">Avg Packet Size</div>
+                            <div class="text-sm font-bold text-maritime-accent-blue" id="avgSize-${listenerId}">0 B</div>
+                        </div>
+                        <div class="bg-maritime-bg-darker border border-maritime-border rounded p-3">
+                            <div class="text-[10px] text-maritime-text-muted uppercase tracking-wide mb-1">Packet Interval</div>
+                            <div class="text-sm font-bold text-maritime-accent-blue" id="avgInterval-${listenerId}">0 ms</div>
+                        </div>
+                        <div class="bg-maritime-bg-darker border border-maritime-border rounded p-3">
+                            <div class="text-[10px] text-maritime-text-muted uppercase tracking-wide mb-1">Last Source</div>
+                            <div class="text-sm font-bold text-maritime-accent-blue" id="lastSource-${listenerId}">-</div>
+                        </div>
+                        <div class="bg-maritime-bg-darker border border-maritime-border rounded p-3">
+                            <div class="text-[10px] text-maritime-text-muted uppercase tracking-wide mb-1">Source Changes</div>
+                            <div class="text-sm font-bold text-console-warning" id="sourceChanges-${listenerId}">0</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TCP Connection Events (shown only for TCP) -->
+                <div class="bg-maritime-bg-panel border border-maritime-border rounded p-4 mb-4 ${listener.mode === 'TCP' ? '' : 'hidden'}" id="tcpEventsPanel-${listenerId}">
+                    <h2 class="text-sm font-semibold text-maritime-header-blue mb-3 flex items-center gap-2">
+                        <i class="ph ph-activity"></i> TCP Connection Events
+                    </h2>
+                    <div class="max-h-48 overflow-y-auto" id="tcpEvents-${listenerId}"></div>
+                </div>
+
+                <!-- Data Display -->
+                <div class="bg-maritime-bg-panel border border-maritime-border rounded p-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-sm font-semibold text-maritime-header-blue flex items-center gap-2">
+                            <i class="ph ph-terminal-window"></i> Received Data
+                        </h2>
+                        <div class="flex gap-2">
+                            <button class="toggle-btn px-2.5 py-1 bg-maritime-accent-blue border border-maritime-accent-blue text-white rounded text-xs transition-colors"
+                                    id="dataViewBtn-${listenerId}" onclick="toggleView('${listenerId}', 'data')">Data View</button>
+                            <button class="toggle-btn px-2.5 py-1 bg-maritime-bg-darker border border-maritime-border text-maritime-text-secondary rounded text-xs transition-colors"
+                                    id="hexViewBtn-${listenerId}" onclick="toggleView('${listenerId}', 'hex')">Hex View</button>
+                            <button class="toggle-btn px-2.5 py-1 bg-maritime-bg-darker border border-maritime-border text-maritime-text-secondary rounded text-xs transition-colors"
+                                    id="bothViewBtn-${listenerId}" onclick="toggleView('${listenerId}', 'both')">Both</button>
+                            <button onclick="clearListener('${listenerId}')" class="px-2.5 py-1 bg-maritime-bg-darker hover:bg-maritime-bg-selected text-maritime-text-secondary rounded text-xs font-medium transition-colors flex items-center gap-1">
+                                <i class="ph ph-trash text-sm"></i>
+                                Clear
+                            </button>
+                        </div>
+                    </div>
+                    <div class="bg-maritime-bg-darker border border-maritime-border rounded h-[450px] overflow-y-auto p-2.5 text-xs leading-relaxed" id="rxConsole-${listenerId}"></div>
+                </div>
+            `;
+            panelsContainer.appendChild(panel);
+
+            // Activate first listener
+            if (Object.keys(listeners).length === 1) {
+                switchListenerTab(listenerId);
+            }
+        }
+
+        // Remove listener UI
+        function removeListenerUI(listenerId) {
+            // Remove from listeners object
+            delete listeners[listenerId];
+
+            // Remove tab
+            const tab = document.getElementById(`tab-${listenerId}`);
+            if (tab) tab.remove();
+
+            // Remove panel
+            const panel = document.getElementById(`panel-${listenerId}`);
+            if (panel) panel.remove();
+
+            // If this was the active listener, switch to another
+            if (activeListenerId === listenerId) {
+                const remainingListenerIds = Object.keys(listeners);
+                if (remainingListenerIds.length > 0) {
+                    switchListenerTab(remainingListenerIds[0]);
+                } else {
+                    activeListenerId = null;
+                    document.getElementById('emptyState').style.display = 'block';
+                }
+            }
+        }
+
+        // Switch between listener tabs
+        function switchListenerTab(listenerId) {
+            activeListenerId = listenerId;
+
+            // Update tab styles
+            document.querySelectorAll('.listener-tab').forEach(tab => {
+                tab.classList.remove('active', 'text-maritime-accent-blue', 'border-maritime-accent-blue');
+                tab.classList.add('text-maritime-text-secondary', 'border-transparent');
+            });
+
+            const activeTab = document.getElementById(`tab-${listenerId}`);
+            if (activeTab) {
+                activeTab.classList.add('active', 'text-maritime-accent-blue', 'border-maritime-accent-blue');
+                activeTab.classList.remove('text-maritime-text-secondary', 'border-transparent');
+            }
+
+            // Update panel visibility
+            document.querySelectorAll('.listener-panel').forEach(panel => {
+                panel.classList.add('hidden');
+            });
+
+            const activePanel = document.getElementById(`panel-${listenerId}`);
+            if (activePanel) {
+                activePanel.classList.remove('hidden');
+            }
+        }
+
+        // Update listener with new data
+        function updateListenerData(msg) {
+            const listenerId = msg.listener_id;
+
+            if (!listeners[listenerId]) return;
+
+            // Update stored data
+            listeners[listenerId].rxCount = msg.packet_num;
+            listeners[listenerId].lastSource = msg.source;
+            if (msg.stats) {
+                listeners[listenerId].stats = msg.stats;
+            }
+
+            // Update statistics display
+            document.getElementById(`rxCount-${listenerId}`).textContent = msg.packet_num;
+            document.getElementById(`lastSource-${listenerId}`).textContent = msg.source;
+
+            if (msg.stats) {
+                document.getElementById(`totalBytes-${listenerId}`).textContent = formatBytes(msg.stats.total_bytes);
+                document.getElementById(`dataRate-${listenerId}`).textContent = formatBytes(msg.stats.data_rate_bps) + '/s';
+                document.getElementById(`packetRate-${listenerId}`).textContent = msg.stats.packet_rate_pps.toFixed(1) + ' pkt/s';
+                document.getElementById(`avgSize-${listenerId}`).textContent = msg.stats.avg_packet_size.toFixed(0) + ' B';
+                document.getElementById(`avgInterval-${listenerId}`).textContent = msg.stats.avg_interval_ms.toFixed(1) + ' ms';
+                document.getElementById(`sourceChanges-${listenerId}`).textContent = msg.stats.source_port_changes;
+            }
+
+            // Display packet
+            displayPacket(listenerId, msg);
+        }
+
+        // Update listener status
+        function updateListenerStatus(msg) {
+            const listenerId = msg.listener_id;
+
+            if (!listeners[listenerId]) return;
+
+            logToListener(listenerId, `<span class="text-console-status">${escapeHtml(msg.message)}</span>`);
+
+            // Update network info if available
+            if (msg.network_info) {
+                displayNetworkInfo(msg.network_info);
+            }
+
+            // Update socket info if available
+            if (msg.socket_info) {
+                displaySocketInfo(msg.socket_info);
+            }
+        }
+
+        // Display packet for a specific listener
+        function displayPacket(listenerId, msg) {
+            const console = document.getElementById(`rxConsole-${listenerId}`);
+            if (!console) return;
+
+            const container = document.createElement('div');
+            container.className = 'mb-1.5';
+
+            // Create unique ID for hex view toggle
+            const hexId = `hex-${listenerId}-${msg.packet_num}-${Date.now()}`;
+
+            // Single compact row
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-3 px-3 py-2.5 text-sm hover:bg-[#161b22] border-l-4 border-transparent hover:border-blue-500 transition-all rounded';
+
+            let rowHtml = '';
+
+            // Packet number
+            rowHtml += `<span class="text-gray-500 font-mono text-sm w-10 text-right flex-shrink-0 font-semibold">#${msg.packet_num}</span>`;
+
+            // Timestamp with icon
+            rowHtml += `<span class="flex items-center gap-1.5 flex-shrink-0">`;
+            rowHtml += `<i class="ph ph-clock text-gray-500 text-base"></i>`;
+            rowHtml += `<span class="text-console-timestamp font-mono text-sm">${msg.timestamp}</span>`;
+            rowHtml += `</span>`;
+
+            // Protocol icon
+            const protocolIcon = msg.protocol === 'TCP' ? 'arrows-in-line-horizontal' : 'paper-plane-tilt';
+            const protocolColor = msg.protocol === 'TCP' ? 'text-purple-400' : 'text-blue-400';
+            rowHtml += `<i class="ph-fill ph-${protocolIcon} ${protocolColor} text-lg flex-shrink-0" title="${msg.protocol || 'UDP'}"></i>`;
+
+            // Source with icon
+            rowHtml += `<span class="flex items-center gap-1.5 flex-shrink-0">`;
+            rowHtml += `<i class="ph ph-broadcast text-gray-500 text-base"></i>`;
+            rowHtml += `<span class="text-console-source font-semibold text-sm">${msg.source}</span>`;
+            rowHtml += `</span>`;
+
+            // Size with icon
+            const sizeColor = msg.bytes > 100 ? 'text-orange-400' : 'text-gray-400';
+            rowHtml += `<span class="flex items-center gap-1 flex-shrink-0 ${sizeColor}">`;
+            rowHtml += `<i class="ph ph-package text-base"></i>`;
+            rowHtml += `<span class="font-mono text-sm font-semibold">${msg.bytes}B</span>`;
+            rowHtml += `</span>`;
+
+            // Interval with icon (if > 0)
+            if (msg.interval_ms > 0) {
+                const intervalColor = msg.interval_ms > 2000 ? 'text-yellow-400' : 'text-green-400';
+                rowHtml += `<span class="flex items-center gap-1 flex-shrink-0 ${intervalColor}">`;
+                rowHtml += `<i class="ph ph-timer text-base"></i>`;
+                rowHtml += `<span class="font-mono text-sm font-semibold">${msg.interval_ms}ms</span>`;
+                rowHtml += `</span>`;
+            }
+
+            // Separator
+            rowHtml += `<span class="text-gray-700 flex-shrink-0 text-lg font-thin">|</span>`;
+
+            // NMEA Data (prominent, takes remaining space)
+            if (currentView === 'data' || currentView === 'both') {
+                if (msg.data && msg.data.length > 0) {
+                    rowHtml += `<span class="flex-1 font-mono text-console-data text-base font-semibold overflow-x-auto whitespace-nowrap">`;
+                    rowHtml += msg.data.map(line => escapeHtml(line)).join(' ');
+                    rowHtml += `</span>`;
+                } else {
+                    rowHtml += `<span class="flex-1 text-gray-600 italic text-sm">[No ASCII data]</span>`;
+                }
+            }
+
+            // Hex toggle icon button (compact)
+            if (msg.hex_dump && msg.hex_dump.length > 0) {
+                rowHtml += `<button onclick="toggleHex('${hexId}')" class="flex-shrink-0 p-2 hover:bg-gray-700 text-gray-500 hover:text-gray-300 rounded transition-colors" title="Toggle hex view">`;
+                rowHtml += `<i class="ph ph-brackets-curly text-lg"></i>`;
+                rowHtml += `</button>`;
+            }
+
+            row.innerHTML = rowHtml;
+            container.appendChild(row);
+
+            // Hex view (collapsible, indented)
+            if ((currentView === 'hex' || currentView === 'both') && msg.hex_dump && msg.hex_dump.length > 0) {
+                const hexDiv = document.createElement('div');
+                hexDiv.id = hexId;
+                hexDiv.className = 'hidden bg-[#0d1117] border-l-4 border-gray-700 ml-12 pl-4 py-2 text-xs overflow-x-auto font-mono';
+
+                msg.hex_dump.forEach(hexLine => {
+                    const parts = hexLine.split('  ');
+                    let html = `<div class="whitespace-pre leading-relaxed">`;
+                    html += `<span class="text-hex-offset">${parts[0]}</span>  `;
+                    html += `<span class="text-hex-hex">${parts[1]}</span>  `;
+                    html += `<span class="text-hex-ascii">${parts[2]}</span>`;
+                    html += `</div>`;
+                    hexDiv.innerHTML += html;
+                });
+
+                container.appendChild(hexDiv);
+            }
+
+            console.appendChild(container);
+            console.scrollTop = console.scrollHeight;
+        }
+
+        // Toggle hex view
+        function toggleHex(hexId) {
+            const hexDiv = document.getElementById(hexId);
+            if (hexDiv) {
+                hexDiv.classList.toggle('hidden');
+            }
+        }
+
+        // Log TCP event for a specific listener
+        function logTcpEvent(msg) {
+            const listenerId = msg.listener_id;
+            const eventsDiv = document.getElementById(`tcpEvents-${listenerId}`);
+
+            if (!eventsDiv) return;
+
+            const eventItem = document.createElement('div');
+            eventItem.className = 'p-2 bg-[#161b22] border border-gray-700 rounded mb-1.5';
+
+            let html = `<div class="font-semibold text-purple-400">${msg.event}</div>`;
+            html += `<div class="text-[11px] text-gray-500">${msg.timestamp}</div>`;
+            html += `<div class="text-gray-400 mt-1">${escapeHtml(msg.message)}</div>`;
+
+            eventItem.innerHTML = html;
+            eventsDiv.appendChild(eventItem);
+            eventsDiv.scrollTop = eventsDiv.scrollHeight;
+
+            // Also log to console
+            logToListener(listenerId, `<span class="text-console-tcp-event font-semibold">${escapeHtml(msg.message)}</span>`);
+        }
+
+        // Log message to specific listener console
+        function logToListener(listenerId, message) {
+            const console = document.getElementById(`rxConsole-${listenerId}`);
+            if (!console) return;
+
+            const line = document.createElement('div');
+            line.className = 'console-line mb-1 whitespace-pre-wrap break-all';
+            line.innerHTML = message;
+            console.appendChild(line);
+            console.scrollTop = console.scrollHeight;
+        }
+
+        // Toggle view mode for a specific listener
+        function toggleView(listenerId, view) {
+            currentView = view;
+
+            // Update buttons
+            const buttons = {
+                data: document.getElementById(`dataViewBtn-${listenerId}`),
+                hex: document.getElementById(`hexViewBtn-${listenerId}`),
+                both: document.getElementById(`bothViewBtn-${listenerId}`)
+            };
+
+            // Reset all buttons
+            Object.values(buttons).forEach(btn => {
+                if (btn) {
+                    btn.className = 'toggle-btn px-2.5 py-1 bg-gray-800 border border-gray-700 text-gray-400 rounded text-xs transition-colors';
+                }
+            });
+
+            // Set active button
+            if (buttons[view]) {
+                buttons[view].className = 'toggle-btn px-2.5 py-1 bg-blue-500 border border-blue-500 text-white rounded text-xs transition-colors';
+            }
+        }
+
+        // Clear listener console
+        function clearListener(listenerId) {
+            const console = document.getElementById(`rxConsole-${listenerId}`);
+            if (console) console.innerHTML = '';
+
+            // Reset stats
+            document.getElementById(`rxCount-${listenerId}`).textContent = '0';
+            document.getElementById(`totalBytes-${listenerId}`).textContent = '0';
+            document.getElementById(`dataRate-${listenerId}`).textContent = '0 B/s';
+            document.getElementById(`packetRate-${listenerId}`).textContent = '0 pkt/s';
+            document.getElementById(`avgSize-${listenerId}`).textContent = '0 B';
+            document.getElementById(`avgInterval-${listenerId}`).textContent = '0 ms';
+            document.getElementById(`sourceChanges-${listenerId}`).textContent = '0';
+        }
+
+        // Display socket information
+        function displaySocketInfo(info) {
+            const div = document.getElementById('socketInfo');
+            if (!info || !div) return;
+
+            let html = '';
+            if (info.protocol) {
+                html += `<div class="mb-1 text-gray-400"><strong class="text-gray-200">Protocol:</strong> ${info.protocol}</div>`;
+            }
+            if (info.bound_address) {
+                html += `<div class="mb-1 text-gray-400"><strong class="text-gray-200">Bound Address:</strong> ${info.bound_address}</div>`;
+            }
+            if (info.recv_buffer_size !== undefined) {
+                html += `<div class="mb-1 text-gray-400"><strong class="text-gray-200">Recv Buffer:</strong> ${formatBytes(info.recv_buffer_size)}</div>`;
+            }
+            if (info.send_buffer_size !== undefined) {
+                html += `<div class="mb-1 text-gray-400"><strong class="text-gray-200">Send Buffer:</strong> ${formatBytes(info.send_buffer_size)}</div>`;
+            }
+            if (info.state) {
+                html += `<div class="mb-1 text-gray-400"><strong class="text-gray-200">State:</strong> ${info.state}</div>`;
+            }
+
+            if (html) {
+                div.innerHTML = html;
+            }
+        }
+
+        // Display network information
+        function displayNetworkInfo(info) {
+            const div = document.getElementById('networkInfo');
+            if (!info || !div) return;
+
+            let html = '';
+            if (info.listen_address) {
+                html += `<div class="mb-1 text-gray-400"><strong class="text-gray-200">Listen Address:</strong> ${info.listen_address}</div>`;
+            }
+            if (info.mode) {
+                html += `<div class="mb-1 text-gray-400"><strong class="text-gray-200">Mode:</strong> ${info.mode}</div>`;
+            }
+            if (info.local_ips && info.local_ips.length > 0) {
+                html += `<div class="mb-1 text-gray-400"><strong class="text-gray-200">Local Interfaces:</strong></div>`;
+                info.local_ips.forEach(ip => {
+                    html += `<div class="mb-1 text-gray-400 ml-5">• ${ip}</div>`;
+                });
+            }
+
+            if (html) {
+                div.innerHTML = html;
+            }
+        }
+
+        // Send command to backend
+        function sendCommand(action, data = {}) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ action, ...data }));
+            }
+        }
+
+        // Add a new listener
+        function addListener() {
+            const listenIp = document.getElementById('newListenIp').value;
+            const listenPort = parseInt(document.getElementById('newListenPort').value);
+            const mode = document.getElementById('newListenMode').value;
+
+            sendCommand('add_listener', { listen_ip: listenIp, listen_port: listenPort, mode });
+
+            // Increment port for next listener
+            document.getElementById('newListenPort').value = listenPort + 1;
+        }
+
+        // Remove a listener
+        function removeListener(listenerId, event) {
+            if (event) {
+                event.stopPropagation();
+            }
+
+            if (confirm('Stop and remove this listener?')) {
+                sendCommand('remove_listener', { listener_id: listenerId });
+            }
+        }
+
+        // Transmit functions
+        function startTransmit() {
+            const targetIp = document.getElementById('targetIp').value;
+            const targetPort = parseInt(document.getElementById('targetPort').value);
+            const mode = document.getElementById('txMode').value;
+            const heading = parseFloat(document.getElementById('heading').value);
+            const interval = parseFloat(document.getElementById('interval').value);
+
+            sendCommand('start_transmit', {
+                target_ip: targetIp,
+                target_port: targetPort,
+                mode,
+                heading,
+                interval
+            });
+        }
+
+        function stopTransmit() {
+            sendCommand('stop_transmit');
+        }
+
+        function clearTransmit() {
+            document.getElementById('txConsole').innerHTML = '';
+            txCount = 0;
+            document.getElementById('txCount').textContent = '0';
+        }
+
+        function logToTransmit(message) {
+            const console = document.getElementById('txConsole');
+            const line = document.createElement('div');
+            line.className = 'console-line mb-1 whitespace-pre-wrap break-all';
+            line.innerHTML = message;
+            console.appendChild(line);
+            console.scrollTop = console.scrollHeight;
+        }
+
+        // Main tab switching
+        function switchMainTab(tabName) {
+            // Hide all tab contents
+            document.querySelectorAll('.main-tab-content').forEach(t => {
+                t.classList.add('hidden');
+                t.classList.remove('block');
+            });
+
+            // Reset all tab buttons
+            document.querySelectorAll('.tab').forEach(t => {
+                t.className = 'tab px-4 py-2 text-gray-400 border-b-2 border-transparent hover:text-gray-300 transition-colors';
+            });
+
+            // Show selected tab content
+            const selectedTab = document.getElementById(tabName);
+            if (selectedTab) {
+                selectedTab.classList.remove('hidden');
+                selectedTab.classList.add('block');
+            }
+
+            // Highlight selected tab button
+            if (event && event.target) {
+                let target = event.target;
+                if (target.tagName === 'I') {
+                    target = target.parentElement;
+                }
+                target.className = 'tab px-4 py-2 text-blue-400 border-b-2 border-blue-400 hover:text-gray-300 transition-colors active';
+            }
+        }
+
+        // Utility functions
+        function escapeHtml(text) {
+            const map = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#039;'
+            };
+            return text.replace(/[&<>"']/g, m => map[m]);
+        }
+
+        function formatBytes(bytes) {
+            if (bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return (bytes / Math.pow(k, i)).toFixed(1) + ' ' + sizes[i];
+        }
+
+        // Initialize
+        connectWebSocket();
+    </script>
+</body>
+</html>
